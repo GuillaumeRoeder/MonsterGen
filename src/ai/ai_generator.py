@@ -54,6 +54,10 @@ def _strip_bonus_mention(text: str) -> str:
     cleaned = re.sub(r"[\s,.;:!?—–-]+$", "", cleaned)
     return cleaned.strip()
 
+# Extensions acceptées par l'import de fiche (extract_monster_from_file).
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
+HTML_EXTENSIONS = {".html", ".htm"}
+
 # Liste fixe des langues DnD 5e
 DND5_LANGUAGES = [
     'Abyssal', 'Aklo', 'Aquatique', 'Auran',
@@ -519,14 +523,29 @@ class AIGenerator:
             )
         return result
 
-    def extract_monster_from_image(self, image_path) -> Monster:
-        """Lit une fiche de PNJ/monstre sur une image et la convertit en Monster.
-
-        Nécessite le mode API avec un modèle « vision » (ex. pixtral-latest) :
-        les modèles locaux GGUF embarqués sont purement textuels et ne peuvent
-        pas lire d'images. L'image est réduite à 2048 px max et réencodée en
-        JPEG pour limiter la taille de la requête.
+    def extract_monster_from_file(self, file_path) -> Monster:
+        """Lit une fiche de PNJ/monstre depuis un fichier et la convertit en
+        Monster. Deux formats acceptés :
+        - image (PNG/JPEG/WebP/BMP/GIF) : modèle IA « vision » requis, donc
+          mode API (ex. pixtral-latest) — les modèles locaux GGUF sont
+          textuels et ne peuvent pas lire d'images ;
+        - page HTML (.html/.htm) : le texte est extrait localement (balises
+          supprimées) puis traité comme du texte par le backend actif (local
+          ou API).
         """
+        from pathlib import Path
+        ext = Path(file_path).suffix.lower()
+        if ext in IMAGE_EXTENSIONS:
+            return self._extract_from_image(file_path)
+        if ext in HTML_EXTENSIONS:
+            return self._extract_from_html(file_path)
+        raise RuntimeError(
+            f"Format non pris en charge : « {ext or 'inconnu'} ». "
+            "Formats acceptés : " + ", ".join(sorted(IMAGE_EXTENSIONS | HTML_EXTENSIONS))
+        )
+
+    def _extract_from_image(self, image_path) -> Monster:
+        """Extraction vision d'une fiche sur image (mode API + modèle vision)."""
         if config_manager.get_ai_mode() != "api":
             raise RuntimeError(
                 "L'import depuis une image n\u00e9cessite le mode API avec un "
@@ -557,41 +576,10 @@ class AIGenerator:
             "(stat block officiel, fiche custom, capture d'\u00e9cran ou photo). "
             "Lis attentivement tous les champs visibles et remplis le JSON "
             "demand\u00e9, m\u00eame partiellement : ne laisse une valeur \u00e0 null ou "
-            "vide que si elle est vraiment absente de l'image.\n\n"
-            "R\u00e9ponds UNIQUEMENT en JSON valide avec exactement ces cl\u00e9s :\n"
-            "{\n"
-            '  "name": str, "race": str, "description": str,\n'
-            '  "alignment": une valeur parmi ["Loyal Bon", "Neutre Bon", '
-            '"Chaotique Bon", "Loyal Neutre", "Neutre", "Chaotique Neutre", '
-            '"Loyal Mauvais", "Neutre Mauvais", "Chaotique Mauvais"] ou null,\n'
-            '  "size": une valeur parmi ["Minuscule", "Petit", "Moyen", "Grand", '
-            '"\u00c9norme", "Gigantesque"] ou null,\n'
-            '  "armor_class": int ou null, "hit_points": int ou null, '
-            '"hit_dice": str ou null, "speed": str ou null,\n'
-            '  "ability_scores": {"strength": int, "dexterity": int, '
-            '"constitution": int, "intelligence": int, "wisdom": int, '
-            '"charisma": int},\n'
-            '  "proficiency_bonus": int ou null,\n'
-            '  "saving_throws": [{"ability": str, "proficiency": bool}],\n'
-            '  "skills": [{"name": str, "proficiency": bool}],\n'
-            '  "damage_resistances": [str], "damage_immunities": [str], '
-            '"damage_vulnerabilities": [str], "condition_immunities": [str],\n'
-            '  "senses": [str], "passive_perception": int ou null,\n'
-            '  "languages": [str],\n'
-            '  "challenge_rating": nombre (0.125, 0.25, 0.5, 1, ... 30) ou null,\n'
-            '  "actions": [{"name": str, "description": str, '
-            '"attack_bonus": int ou null, "damage": str ou null, '
-            '"damage_type": str ou null, "is_bonus": bool}],\n'
-            '  "legendary_actions": [{"name": str, "description": str}],\n'
-            '  "reactions": [{"name": str, "description": str}],\n'
-            '  "treasure": str ou null, "notes": str, "scenario": str\n'
-            "}\n"
-            "Cl\u00e9s des caract\u00e9ristiques en anglais (strength, dexterity, "
-            "constitution, intelligence, wisdom, charisma) ; noms de "
-            "comp\u00e9tences en fran\u00e7ais (Acrobaties, Perception, "
-            "Persuasion...). Noms des jets de sauvegarde en anglais (strength, "
-            "dexterity, ...). Ne recopie pas l'image : traduis en fran\u00e7ais "
-            "ce qui est en anglais. Pas de texte en dehors du JSON."
+            "vide que si elle est vraiment absente de l'image.\n"
+            + _monster_json_schema_prompt()
+            + "\nNe recopie pas l'image : traduis en fran\u00e7ais ce qui est en "
+            "anglais. Pas de texte en dehors du JSON."
         )
 
         raw = api_client.generate_with_image(
@@ -604,6 +592,112 @@ class AIGenerator:
                 "Le mod\u00e8le n'a pas renvoy\u00e9 de JSON exploitable pour cette image."
             )
         return Monster.from_dict(data)
+
+    def _extract_from_html(self, html_path) -> Monster:
+        """Extraction d'une fiche depuis une page HTML sauvegardée.
+
+        Le texte est extrait localement (stdlib html.parser, sans
+        dépendance), puis envoyé comme texte au backend actif (local ou
+        API) avec le prompt JSON standard.
+        """
+        from html.parser import HTMLParser
+        from pathlib import Path
+
+        class _TextExtractor(HTMLParser):
+            """Collecte le texte en insérant des sauts de ligne aux balises
+            de bloc pour préserver la structure de la fiche."""
+            _BLOCK = {"p", "div", "br", "li", "tr", "td", "th", "h1", "h2",
+                      "h3", "h4", "h5", "h6", "table", "section", "article",
+                      "header", "footer", "span", "ul", "ol"}
+
+            def __init__(self):
+                super().__init__(convert_charrefs=True)
+                self.chunks = []
+
+            def handle_data(self, data):
+                self.chunks.append(data)
+
+            def handle_starttag(self, tag, attrs):
+                if tag in self._BLOCK:
+                    self.chunks.append("\n")
+
+            def handle_endtag(self, tag):
+                if tag in self._BLOCK:
+                    self.chunks.append("\n")
+
+        raw_html = Path(html_path).read_text(encoding="utf-8", errors="replace")
+        extractor = _TextExtractor()
+        try:
+            extractor.feed(raw_html)
+            extractor.close()
+            text = "".join(extractor.chunks)
+        except Exception:
+            text = re.sub(r"<[^>]+>", " ", raw_html)
+        text = re.sub(r"[ \t]+", " ", text)
+        text = re.sub(r"\n\s*\n+", "\n", text).strip()
+        # Garde-fou : tronque pour rester dans le contexte du modèle local.
+        text = text[:12000]
+        if not text:
+            raise RuntimeError("Aucun texte exploitable dans ce fichier HTML.")
+
+        prompt = (
+            "Voici le texte extrait d'une page HTML d'une fiche de PNJ/monstre "
+            "Donjons & Dragons 5e (stat block, page de personnage sauvegard\u00e9e). "
+            "Lis attentivement tous les champs visibles et remplis le JSON "
+            "demand\u00e9, m\u00eame partiellement : ne laisse une valeur \u00e0 null ou "
+            "vide que si elle est vraiment absente du texte.\n\n"
+            "TEXTE DE LA FICHE :\n" + text + "\n\n"
+            + _monster_json_schema_prompt()
+            + "\nTraduis en fran\u00e7ais ce qui est en anglais. "
+            "Pas de texte en dehors du JSON."
+        )
+
+        raw = _backend_generate(prompt, max_tokens=1800, temperature=0.2)
+        data = self._parse_json(raw)
+        if not data:
+            raise RuntimeError(
+                "Le mod\u00e8le n'a pas renvoy\u00e9 de JSON exploitable pour ce HTML."
+            )
+        return Monster.from_dict(data)
+
+
+def _monster_json_schema_prompt() -> str:
+    """Prompt JSON strict partagé par l'extraction image et HTML."""
+    return (
+        "R\u00e9ponds UNIQUEMENT en JSON valide avec exactement ces cl\u00e9s :\n"
+        "{\n"
+        '  "name": str, "race": str, "description": str,\n'
+        '  "alignment": une valeur parmi ["Loyal Bon", "Neutre Bon", '
+        '"Chaotique Bon", "Loyal Neutre", "Neutre", "Chaotique Neutre", '
+        '"Loyal Mauvais", "Neutre Mauvais", "Chaotique Mauvais"] ou null,\n'
+        '  "size": une valeur parmi ["Minuscule", "Petit", "Moyen", "Grand", '
+        '"\u00c9norme", "Gigantesque"] ou null,\n'
+        '  "armor_class": int ou null, "hit_points": int ou null, '
+        '"hit_dice": str ou null, "speed": str ou null,\n'
+        '  "ability_scores": {"strength": int, "dexterity": int, '
+        '"constitution": int, "intelligence": int, "wisdom": int, '
+        '"charisma": int},\n'
+        '  "proficiency_bonus": int ou null,\n'
+        '  "saving_throws": [{"ability": str, "proficiency": bool}],\n'
+        '  "skills": [{"name": str, "proficiency": bool}],\n'
+        '  "damage_resistances": [str], "damage_immunities": [str], '
+        '"damage_vulnerabilities": [str], "condition_immunities": [str],\n'
+        '  "senses": [str], "passive_perception": int ou null,\n'
+        '  "languages": [str],\n'
+        '  "challenge_rating": nombre (0.125, 0.25, 0.5, 1, ... 30) ou null,\n'
+        '  "actions": [{"name": str, "description": str, '
+        '"attack_bonus": int ou null, "damage": str ou null, '
+        '"damage_type": str ou null, "is_bonus": bool}],\n'
+        '  "legendary_actions": [{"name": str, "description": str}],\n'
+        '  "reactions": [{"name": str, "description": str}],\n'
+        '  "treasure": str ou null, "notes": str, "scenario": str\n'
+        "}\n"
+        "Cl\u00e9s des caract\u00e9ristiques en anglais (strength, dexterity, "
+        "constitution, intelligence, wisdom, charisma) ; noms de "
+        "comp\u00e9tences en fran\u00e7ais (Acrobaties, Perception, "
+        "Persuasion...). Noms des jets de sauvegarde en anglais (strength, "
+        "dexterity, ...)."
+    )
 
 
 # Instance globale
