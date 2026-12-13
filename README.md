@@ -22,6 +22,7 @@ MonsterGen est une application Python qui génère des fiches de PNJ, monstres e
 - **Trois onglets** : Informations de base, Statistiques, Actions et Équipement
 - **Champs en « pills »** : langues, compétences maîtrisées, résistances, immunités (suggestions DnD 5e, croix pour retirer)
 - **Cartes d'action éditables** : nom + description contenant toutes les stats de combat, suppression par croix
+- **Import depuis une image** : bouton « 🖼️ Importer depuis une image » — lit une fiche de PNJ sur PNG/JPEG/WebP/BMP via un modèle IA vision (mode API requis, ex. `pixtral-latest`) et remplit automatiquement tous les champs reconnus (identité, stats, compétences, actions…)
 - **Bibliothèque** : menu dédié listant les sauvegardes (sauvegarder avec nom éditable, charger, supprimer)
 - **Étiquette de statut** : mode IA actif affiché en permanence en haut de l'UI
 

@@ -43,6 +43,14 @@ Bouton **« Générer scénario »** dans la section Scénario : produit une ren
 - Menu **Export** → *Exporter en PDF*, *Exporter en PNG* (style stat block officiel), ou *Exporter la bibliothèque...* (monstres choisis vers un fichier JSON)
 - **Bibliothèque** → *Sauvegarder le monstre courant*, *Gérer les monstres sauvegardés* (charger/supprimer), ou *Importer une bibliothèque...* (fichier groupé ou monstre individuel)
 
+### 7. Importer depuis une image
+
+Le bouton **🖼️ Importer depuis une image** (à côté de Charger/Exporter) ouvre un sélecteur de fichier image (PNG, JPEG, WebP, BMP, GIF). Un **modèle IA vision** lit la fiche (stat block officiel, fiche custom, photo) et remplit automatiquement tous les champs reconnus : identité, CA/PV/dés de vie/vitesse, caractéristiques, compétences, résistances, immunités, langues, actions, etc.
+
+- **Mode API requis** avec un modèle vision (ex. `pixtral-latest`) renseigné dans *Configuration* — les modèles locaux GGUF sont textuels et ne peuvent pas lire d'images
+- L'image est automatiquement réduite à 2048 px max et réencodée en JPEG pour limiter la requête
+- Vérifie toujours les champs remplis : selon la qualité de l'image, certains champs peuvent être manquants ou imprécis
+
 ## Raccourcis utiles
 
 - **Double-clic** sur une sauvegarde de la bibliothèque = chargement direct

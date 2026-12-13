@@ -519,6 +519,91 @@ class AIGenerator:
             )
         return result
 
+    def extract_monster_from_image(self, image_path) -> Monster:
+        """Lit une fiche de PNJ/monstre sur une image et la convertit en Monster.
+
+        Nécessite le mode API avec un modèle « vision » (ex. pixtral-latest) :
+        les modèles locaux GGUF embarqués sont purement textuels et ne peuvent
+        pas lire d'images. L'image est réduite à 2048 px max et réencodée en
+        JPEG pour limiter la taille de la requête.
+        """
+        if config_manager.get_ai_mode() != "api":
+            raise RuntimeError(
+                "L'import depuis une image n\u00e9cessite le mode API avec un "
+                "mod\u00e8le vision (ex. \u00ab pixtral-latest \u00bb) : les mod\u00e8les locaux "
+                "GGUF sont textuels. Passez en mode API dans Configuration."
+            )
+
+        import io
+        from pathlib import Path
+
+        from PIL import Image
+
+        path = Path(image_path)
+        img = Image.open(path).convert("RGB")
+        max_dim = 2048
+        if max(img.size) > max_dim:
+            ratio = max_dim / max(img.size)
+            img = img.resize(
+                (round(img.width * ratio), round(img.height * ratio)),
+                Image.LANCZOS,
+            )
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=90)
+        image_bytes = buf.getvalue()
+
+        prompt = (
+            "Voici une image d'une fiche de PNJ/monstre Donjons & Dragons 5e "
+            "(stat block officiel, fiche custom, capture d'\u00e9cran ou photo). "
+            "Lis attentivement tous les champs visibles et remplis le JSON "
+            "demand\u00e9, m\u00eame partiellement : ne laisse une valeur \u00e0 null ou "
+            "vide que si elle est vraiment absente de l'image.\n\n"
+            "R\u00e9ponds UNIQUEMENT en JSON valide avec exactement ces cl\u00e9s :\n"
+            "{\n"
+            '  "name": str, "race": str, "description": str,\n'
+            '  "alignment": une valeur parmi ["Loyal Bon", "Neutre Bon", '
+            '"Chaotique Bon", "Loyal Neutre", "Neutre", "Chaotique Neutre", '
+            '"Loyal Mauvais", "Neutre Mauvais", "Chaotique Mauvais"] ou null,\n'
+            '  "size": une valeur parmi ["Minuscule", "Petit", "Moyen", "Grand", '
+            '"\u00c9norme", "Gigantesque"] ou null,\n'
+            '  "armor_class": int ou null, "hit_points": int ou null, '
+            '"hit_dice": str ou null, "speed": str ou null,\n'
+            '  "ability_scores": {"strength": int, "dexterity": int, '
+            '"constitution": int, "intelligence": int, "wisdom": int, '
+            '"charisma": int},\n'
+            '  "proficiency_bonus": int ou null,\n'
+            '  "saving_throws": [{"ability": str, "proficiency": bool}],\n'
+            '  "skills": [{"name": str, "proficiency": bool}],\n'
+            '  "damage_resistances": [str], "damage_immunities": [str], '
+            '"damage_vulnerabilities": [str], "condition_immunities": [str],\n'
+            '  "senses": [str], "passive_perception": int ou null,\n'
+            '  "languages": [str],\n'
+            '  "challenge_rating": nombre (0.125, 0.25, 0.5, 1, ... 30) ou null,\n'
+            '  "actions": [{"name": str, "description": str, '
+            '"attack_bonus": int ou null, "damage": str ou null, '
+            '"damage_type": str ou null, "is_bonus": bool}],\n'
+            '  "legendary_actions": [{"name": str, "description": str}],\n'
+            '  "reactions": [{"name": str, "description": str}],\n'
+            '  "treasure": str ou null, "notes": str, "scenario": str\n'
+            "}\n"
+            "Cl\u00e9s des caract\u00e9ristiques en anglais (strength, dexterity, "
+            "constitution, intelligence, wisdom, charisma) ; noms de "
+            "comp\u00e9tences en fran\u00e7ais (Acrobaties, Perception, "
+            "Persuasion...). Noms des jets de sauvegarde en anglais (strength, "
+            "dexterity, ...). Ne recopie pas l'image : traduis en fran\u00e7ais "
+            "ce qui est en anglais. Pas de texte en dehors du JSON."
+        )
+
+        raw = api_client.generate_with_image(
+            image_bytes, "image/jpeg", prompt,
+            max_tokens=1800, temperature=0.2, system_prompt=SYSTEM_PROMPT,
+        )
+        data = self._parse_json(raw)
+        if not data:
+            raise RuntimeError(
+                "Le mod\u00e8le n'a pas renvoy\u00e9 de JSON exploitable pour cette image."
+            )
+        return Monster.from_dict(data)
 
 
 # Instance globale

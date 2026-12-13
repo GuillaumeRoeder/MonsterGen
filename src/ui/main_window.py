@@ -188,6 +188,15 @@ class MainWindow(QMainWindow):
         load_btn.clicked.connect(self.open_library)
         file_layout.addWidget(load_btn)
 
+        import_img_btn = card_add_button(
+            "🖼️ Importer depuis une image",
+            "Lit une fiche de PNJ sur une image (PNG, JPEG, WebP…) avec un "
+            "modèle IA vision et remplit automatiquement les champs "
+            "(nécessite le mode API avec un modèle vision, ex. pixtral)",
+        )
+        import_img_btn.clicked.connect(self.import_from_image)
+        file_layout.addWidget(import_img_btn)
+
         export_btn = card_add_button(
             "📤 Exporter la fiche",
             "Ouvre une fenêtre pour choisir le dossier et le format "
@@ -859,6 +868,79 @@ class MainWindow(QMainWindow):
                         widget.setValue(int(parts[idx].strip()))
             except Exception:
                 pass
+
+    # ------------------------------------------------------------------
+    # Import depuis une image (modèle IA vision, mode API requis)
+    # ------------------------------------------------------------------
+
+    def import_from_image(self):
+        """Importe une fiche depuis une image (PNG/JPEG/WebP…) lue par un
+        modèle IA vision, puis remplit le formulaire avec les champs reconnus."""
+        if config_manager.get_ai_mode() != "api":
+            switch = QMessageBox.question(
+                self,
+                "Mode API requis",
+                "L'import depuis une image utilise un modèle IA vision, "
+                "disponible uniquement en mode API (les modèles locaux GGUF "
+                "sont textuels).\n\n"
+                "Basculer maintenant en mode API ?\n"
+                "(Renseignez ensuite la clé API et un modèle vision, ex. "
+                "« pixtral-latest », dans Configuration.)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if switch == QMessageBox.StandardButton.Yes:
+                config_manager.set_ai_mode("api")
+
+        if not api_client.is_configured():
+            QMessageBox.warning(
+                self,
+                "Configuration API incomplète",
+                "Le mode API est requis avec une clé API et un modèle vision "
+                "(ex. « pixtral-latest »).\n\n"
+                "Renseignez-les dans Fichier > Configuration."
+            )
+            return
+
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Choisir une image de fiche",
+            config_manager.get_save_path(),
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;"
+            "Tous les fichiers (*)",
+        )
+        if not file_path:
+            return
+
+        try:
+            monster = ai_generator.extract_monster_from_image(file_path)
+        except Exception as e:
+            QMessageBox.critical(
+                self,
+                "Erreur d'import",
+                f"L'image n'a pas pu être lue :\n{e}",
+            )
+            return
+
+        if not any([
+            monster.name, monster.race, monster.armor_class,
+            monster.hit_points, monster.actions,
+        ]):
+            QMessageBox.warning(
+                self,
+                "Rien à importer",
+                "Le modèle n'a reconnu aucun champ exploitable sur cette "
+                "image.\nEssayez une image plus nette ou plus grande.",
+            )
+            return
+
+        self.set_monster_to_form(monster)
+        self.update_preview()
+        QMessageBox.information(
+            self,
+            "Import réussi",
+            "La fiche a été remplie à partir de l'image.\n"
+            "Vérifiez les champs reconnus, puis complétez si besoin.",
+        )
 
     # ------------------------------------------------------------------
     # Exports (délégués au MonsterManager)
