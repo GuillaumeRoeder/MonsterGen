@@ -696,7 +696,9 @@ def _monster_json_schema_prompt() -> str:
         "constitution, intelligence, wisdom, charisma) ; noms de "
         "comp\u00e9tences en fran\u00e7ais (Acrobaties, Perception, "
         "Persuasion...). Noms des jets de sauvegarde en anglais (strength, "
-        "dexterity, ...)."
+        "dexterity, ...). Les valeurs de ability_scores sont des nombres "
+        "entiers seuls (ex. 16), JAMAIS le modificateur (+3) ni de texte : "
+        "16, pas \u00ab 16 (+3) \u00bb."
     )
 
 

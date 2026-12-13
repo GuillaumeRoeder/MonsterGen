@@ -2,6 +2,7 @@
 Modèle de données pour un PNJ/Monstre dans DnD 5e.
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional
 from enum import Enum
@@ -27,6 +28,59 @@ SKILL_ABILITIES = {
     "supercherie": "charisma",
     "survie": "wisdom",
 }
+
+
+# Alias acceptés pour les clés de caractéristiques (import IA : le modèle
+# peut renvoyer des clés anglaises, françaises, abrégées ou en capitales).
+ABILITY_ALIASES = {
+    "strength": "strength", "str": "strength", "force": "strength", "for": "strength",
+    "dexterity": "dexterity", "dex": "dexterity",
+    "dexterite": "dexterity", "dexterité": "dexterity",
+    "constitution": "constitution", "con": "constitution", "const": "constitution",
+    "intelligence": "intelligence", "int": "intelligence",
+    "wisdom": "wisdom", "wis": "wisdom", "sagesse": "wisdom", "sag": "wisdom",
+    "charisma": "charisma", "cha": "charisma", "charisme": "charisma",
+}
+
+
+def _to_int(value, default=None):
+    """Convertit une valeur IA quelconque en int (ex. "16 (+3)" -> 16)."""
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return int(value)
+    m = re.search(r"-?\d+", str(value))
+    return int(m.group()) if m else default
+
+
+def _to_float(value, default=None):
+    """Convertit une valeur IA quelconque en float (ex. "CR 2" -> 2.0)."""
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    m = re.search(r"-?\d+(?:[.,]\d+)?", str(value))
+    return float(m.group().replace(",", ".")) if m else default
+
+
+def _parse_ability_scores(data: Dict) -> 'AbilityScores':
+    """Construit les caractéristiques depuis le JSON de l'IA, tolérant aux
+    variantes : bloc « ability_scores » imbriqué (clés anglaises ou alias
+    FR/abréviés) ou champs posés directement à la racine du dictionnaire."""
+    raw = data.get("ability_scores")
+    if not isinstance(raw, dict):
+        raw = {}
+    values = {}
+    for source in (raw, data):
+        for key, value in source.items():
+            attr = ABILITY_ALIASES.get(str(key).strip().lower())
+            if attr and attr not in values:
+                values[attr] = _to_int(value, 10)
+    return AbilityScores(**{
+        attr: values.get(attr, 10)
+        for attr in ("strength", "dexterity", "constitution",
+                     "intelligence", "wisdom", "charisma")
+    })
 
 
 class Alignment(Enum):
@@ -215,14 +269,7 @@ class Monster:
     @classmethod
     def from_dict(cls, data: Dict) -> 'Monster':
         """Crée un Monster à partir d'un dictionnaire."""
-        ability_scores = AbilityScores(
-            strength=data.get("ability_scores", {}).get("strength", 10),
-            dexterity=data.get("ability_scores", {}).get("dexterity", 10),
-            constitution=data.get("ability_scores", {}).get("constitution", 10),
-            intelligence=data.get("ability_scores", {}).get("intelligence", 10),
-            wisdom=data.get("ability_scores", {}).get("wisdom", 10),
-            charisma=data.get("ability_scores", {}).get("charisma", 10),
-        )
+        ability_scores = _parse_ability_scores(data)
         
         saving_throws = [
             SavingThrow(
@@ -247,7 +294,7 @@ class Monster:
             Action(
                 name=a.get("name", ""),
                 description=a.get("description", ""),
-                attack_bonus=a.get("attack_bonus"),
+                attack_bonus=_to_int(a.get("attack_bonus")),
                 damage=a.get("damage"),
                 damage_type=a.get("damage_type"),
                 is_bonus=a.get("is_bonus", False)
@@ -285,8 +332,8 @@ class Monster:
             description=data.get("description", ""),
             alignment=alignment,
             size=size,
-            armor_class=data.get("armor_class"),
-            hit_points=data.get("hit_points"),
+            armor_class=_to_int(data.get("armor_class")),
+            hit_points=_to_int(data.get("hit_points")),
             hit_dice=data.get("hit_dice"),
             speed=data.get("speed"),
             ability_scores=ability_scores,
@@ -297,17 +344,17 @@ class Monster:
             damage_vulnerabilities=data.get("damage_vulnerabilities", []),
             condition_immunities=data.get("condition_immunities", []),
             senses=data.get("senses", []),
-            passive_perception=data.get("passive_perception"),
+            passive_perception=_to_int(data.get("passive_perception")),
             languages=data.get("languages", []),
-            challenge_rating=data.get("challenge_rating"),
-            proficiency_bonus=data.get("proficiency_bonus"),
+            challenge_rating=_to_float(data.get("challenge_rating")),
+            proficiency_bonus=_to_int(data.get("proficiency_bonus")),
             actions=actions,
             legendary_actions=legendary_actions,
             reactions=reactions,
             treasure=data.get("treasure"),
             notes=data.get("notes", ""),
             scenario=data.get("scenario", ""),
-            party_size=data.get("party_size"),
-            party_level=data.get("party_level"),
+            party_size=_to_int(data.get("party_size")),
+            party_level=_to_int(data.get("party_level")),
             difficulty=data.get("difficulty"),
         )

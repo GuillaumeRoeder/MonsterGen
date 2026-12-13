@@ -27,7 +27,7 @@ from src.ai.local_model import local_model, ModelNotAvailableError
 from src.core.monster_manager import MonsterManager
 from src.library.library_manager import library_manager
 from src.models.monster import AbilityScores, Action, Monster, Skill
-from src.rules.encounter import encounter_cr
+from src.rules.encounter import difficulty_for_cr, encounter_cr
 from src.rules.stat_builder import build_balanced_monster
 from src.ui.dnd_data import DND5_RACES
 from src.ui.export_dialog import ExportDialog
@@ -948,6 +948,20 @@ class MainWindow(QMainWindow):
             return
 
         self.set_monster_to_form(monster)
+
+        # Si la fiche importée porte un CR, préselectionne la difficulté dont
+        # le CR calculé (groupe saisi × niveau) s'en rapproche le plus.
+        if monster.challenge_rating is not None:
+            party = self.basic_tab.party
+            key = difficulty_for_cr(
+                party.party_size_spin.value(),
+                party.party_level_spin.value(),
+                monster.challenge_rating,
+            )
+            index = party.difficulty_combo.findData(key)
+            if index >= 0:
+                party.difficulty_combo.setCurrentIndex(index)
+
         self.update_preview()
         QMessageBox.information(
             self,

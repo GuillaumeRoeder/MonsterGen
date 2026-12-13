@@ -87,6 +87,25 @@ def encounter_cr(party_size: int, avg_level: int, difficulty: str) -> float:
     return budget_to_cr(party_xp_budget(party_size, avg_level, difficulty))
 
 
+def difficulty_for_cr(party_size: int, avg_level: int, target_cr: float) -> str:
+    """Difficulté dont le CR calculé est le plus proche du CR cible.
+
+    Utilisé à l'import d'une fiche : le CR lu sur la fiche et le groupe
+    saisi (joueurs, niveau) déterminent la difficulté à présélectionner.
+    Comparaison en PX (l'échelle des CR est exponentielle).
+    """
+    target_xp = cr_xp(float(target_cr))
+    best_key = "medium"
+    best_diff = float("inf")
+    for key, _label in DIFFICULTIES:
+        cr = encounter_cr(party_size, avg_level, key)
+        diff = abs(cr_xp(cr) - target_xp)
+        if diff < best_diff:
+            best_diff = diff
+            best_key = key
+    return best_key
+
+
 def difficulty_summary(party_size: int, avg_level: int, difficulty: str) -> str:
     """Texte récapitulatif pour le label dynamique de l'UI."""
     cr = encounter_cr(party_size, avg_level, difficulty)

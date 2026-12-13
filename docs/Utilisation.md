@@ -54,6 +54,8 @@ Deux formats acceptés :
 
 Vérifie toujours les champs remplis : selon la qualité du fichier, certains champs peuvent être manquants ou imprécis.
 
+Si la fiche importée porte un **CR**, la **difficulté** du groupe est automatiquement ajustée : parmi Facile/Moyen/Difficile/Mortel, celle dont le CR calculé (nombre de joueurs × niveau moyen saisis) est le plus proche du CR de la fiche est présélectionnée.
+
 ## Raccourcis utiles
 
 - **Double-clic** sur une sauvegarde de la bibliothèque = chargement direct
